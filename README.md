@@ -8,9 +8,11 @@ Logo assets live in `assets/` (white original from the Plus 82 site, plus a blac
 
 ## Run it
 
-Either open `index.html` directly in a browser, or start the dev server:
+**Live**: https://hh-accounts.github.io/plus82-breakdown/ (GitHub Pages, repo `hh-accounts/plus82-breakdown`; push to `main` to update).
 
-- It's registered in `.claude/launch.json` as **Script Breakdown** on port **3205**.
+Locally: open `index.html` directly, or use the dev server registered in `.claude/launch.json` as **Script Breakdown** on port **3205**.
+
+**Storage & sharing**: projects live in each browser's localStorage (per person, per device — scripts never touch the server). Move a project between devices/people with **Save** → **Open** (`.breakdown.json`). **Share pack** exports a read-only, self-contained HTML file of the sheets + elements + schedule to send to producer/director/crew — opens on any phone, no app or account needed.
 
 ## What it does
 
