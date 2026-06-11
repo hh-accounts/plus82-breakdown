@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>+82 Breakdown — Script Breakdown &amp; Scheduling</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="home">
+
+<header class="topbar no-print">
+  <div class="brand">
+    <img src="assets/plus82-logo-black.png" alt="Plus Eight Two">
+    <div class="brand-text"><b>plus eight two</b><span>Script Breakdown</span></div>
+  </div>
+  <button id="btnBack" class="ghost proj-only">&larr; Projects</button>
+  <input id="projectTitle" class="title-input proj-only" placeholder="Untitled project" spellcheck="false">
+  <nav class="tabs proj-only">
+    <button class="tab active" data-tab="breakdown">Script &amp; Breakdown</button>
+    <button class="tab" data-tab="sheets">Breakdown Sheets</button>
+    <button class="tab" data-tab="elements">Elements</button>
+    <button class="tab" data-tab="schedule">Schedule</button>
+    <button class="tab" data-tab="funding">Funding &amp; Support</button>
+  </nav>
+  <div class="actions">
+    <button id="btnImport">New / Import script</button>
+    <button id="btnExport" class="proj-only" title="Download this project as JSON">Save</button>
+    <label class="filebtn" title="Open a saved project JSON">Open<input type="file" id="fileProject" accept=".json" hidden></label>
+    <button id="btnShare" class="proj-only" title="Export a read-only HTML pack of sheets, elements and schedule to send to your team">Share pack</button>
+    <button id="btnPrint" class="primary proj-only">Print / PDF</button>
+  </div>
+</header>
+
+<main>
+  <aside id="sidebar" class="no-print">
+    <div class="side-head">SCENES <span id="sceneCount"></span></div>
+    <div id="sceneList"></div>
+    <div class="side-head" style="margin-top:14px">DEPARTMENTS</div>
+    <div id="legend"></div>
+  </aside>
+
+  <section id="view-projects" class="view" hidden>
+    <div class="view-inner">
+      <h2 class="home-title">Projects</h2>
+      <p class="home-sub">Each project keeps its own script, breakdown, sheets and schedule. Everything saves automatically.</p>
+      <div id="projectsGrid" class="projects-grid"></div>
+    </div>
+  </section>
+
+  <section id="view-breakdown" class="view" hidden>
+    <div id="scriptPane"><div id="scriptView"></div></div>
+    <div id="panelPane" class="no-print"><div id="panel"></div></div>
+  </section>
+
+  <section id="view-sheets" class="view" hidden>
+    <div class="view-inner"><div id="sheets"></div></div>
+  </section>
+
+  <section id="view-elements" class="view" hidden>
+    <div class="view-inner"><div id="elements"></div></div>
+  </section>
+
+  <section id="view-schedule" class="view" hidden>
+    <div class="view-inner">
+      <div class="sched-controls no-print">
+        <label>Target pages / day
+          <input id="pagesPerDay" type="number" min="1" max="12" step="0.5" value="4">
+        </label>
+        <button id="btnGenSchedule" class="primary">Regenerate draft schedule</button>
+        <span class="hint">Scenes are grouped by location, split into day/night units, exteriors scheduled first. Stunt / FX-heavy scenes count as extra page weight.</span>
+      </div>
+      <div id="schedule"></div>
+    </div>
+  </section>
+
+  <section id="view-funding" class="view" hidden>
+    <div class="view-inner"><div id="funding"></div></div>
+  </section>
+</main>
+
+<div id="tagMenu" hidden></div>
+
+<dialog id="importModal">
+  <h3>New project — import script</h3>
+  <input id="importTitle" placeholder="Project title" spellcheck="false">
+  <label class="filebtn">Upload .pdf / .txt / .fountain<input type="file" id="fileScript" accept=".pdf,.txt,.fountain,.text" hidden></label>
+  <span id="importStatus" class="import-status"></span>
+  <textarea id="importText" placeholder="…or paste your script here.&#10;&#10;Scene headings like  INT. KITCHEN - DAY  are detected automatically, along with cast, props, stunts, effects, permits and more."></textarea>
+  <div class="row">
+    <button id="btnCancelImport">Cancel</button>
+    <button id="btnParse" class="primary">Break it down</button>
+  </div>
+</dialog>
+
+<script src="assets/vendor/pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
