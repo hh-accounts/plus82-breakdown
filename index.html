@@ -63,12 +63,21 @@
   <section id="view-schedule" class="view" hidden>
     <div class="view-inner">
       <div class="sched-controls no-print">
-        <label>Target pages / day
+        <div class="mode-switch" id="schedModeSwitch">
+          <button class="mode-btn active" data-mode="pages">Pages / day</button>
+          <button class="mode-btn" data-mode="days">Shoot days</button>
+        </div>
+        <label id="lblPagesPerDay">Target pages / day
           <input id="pagesPerDay" type="number" min="1" max="12" step="0.5" value="4">
         </label>
+        <label id="lblShootDays" hidden>Shoot days
+          <input id="shootDays" type="number" min="1" max="120" step="1" value="10">
+        </label>
         <button id="btnGenSchedule" class="primary">Regenerate draft schedule</button>
-        <span class="hint">Scenes are grouped by location, split into day/night units, exteriors scheduled first. Stunt / FX-heavy scenes count as extra page weight.</span>
+        <button id="btnSaveVersion" title="Snapshot this schedule so you can compare versions and refer back">Save version</button>
+        <span class="hint" id="schedHint">Scenes are grouped by location, split into day/night units, exteriors scheduled first. Stunt / FX-heavy scenes count as extra page weight.</span>
       </div>
+      <div id="schedVersions" class="sched-versions no-print"></div>
       <div id="schedule"></div>
     </div>
   </section>

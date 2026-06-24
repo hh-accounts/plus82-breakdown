@@ -40,6 +40,7 @@ let state = {
   selectedSceneId: null,
   activeTab: 'projects',
   schedule: null,
+  viewingVersionId: null, // saved schedule version on screen (null = live draft)
   get project(){ return this.projects.find(p => p.id === this.currentId) || null; }
 };
 let pendingTag = null; // {sceneId, text} while tag menu open
@@ -89,12 +90,14 @@ function addProject(proj){
 function openProject(id){
   state.currentId = id;
   state.selectedSceneId = state.project?.scenes[0]?.id || null;
+  state.viewingVersionId = null;
   save();
   setTab('breakdown');
   renderAll();
 }
 function closeProject(){
   state.currentId = null;
+  state.viewingVersionId = null;
   save();
   setTab('projects');
   renderAll();
@@ -678,11 +681,38 @@ function weightedEighths(s){
 }
 const castOf = s => s.items.filter(it => it.cat === 'cast').map(it => it.label);
 
+// per-project scheduler settings (mode + values survive reloads)
+function scheduleParams(){
+  const p = state.project;
+  if (!p.schedParams) p.schedParams = { mode: 'pages', pagesPerDay: 4, shootDays: 10 };
+  return p.schedParams;
+}
+
 function generateSchedule(){
   const p = state.project;
   if (!p) return null;
-  const target = (parseFloat($('#pagesPerDay').value) || 4) * 8;
+  const sp = scheduleParams();
+  if (sp.mode === 'days'){
+    const want = Math.max(1, Math.round(sp.shootDays) || 10);
+    // day count only shrinks as the daily target grows — binary search the
+    // smallest target (in eighths) that fits the script into the wanted days
+    const total = p.scenes.reduce((a, s) => a + weightedEighths(s), 0);
+    let lo = 2, hi = Math.max(8, Math.ceil(total));
+    while (lo < hi){
+      const mid = (lo + hi) >> 1;
+      if (packSchedule(mid).days.length <= want) hi = mid; else lo = mid + 1;
+    }
+    const sched = packSchedule(lo);
+    sched.mode = 'days'; sched.wantDays = want;
+    return sched;
+  }
+  const sched = packSchedule((parseFloat(sp.pagesPerDay) || 4) * 8);
+  sched.mode = 'pages';
+  return sched;
+}
 
+function packSchedule(target){
+  const p = state.project;
   // group sub-locations of one site together ("WAREHOUSE" + "WAREHOUSE YARD")
   const uniqueLocs = [...new Set(p.scenes.map(s => s.location))].sort((a, b) => a.length - b.length);
   const groupKey = {};
@@ -788,63 +818,150 @@ function dayChanges(day){
   return out;
 }
 
-function renderSchedule(){
-  const el = $('#schedule');
+// frozen, serialisable snapshot of a generated schedule — saved versions
+// render identically even after the breakdown changes underneath them
+function buildScheduleModel(sched){
   const p = state.project;
-  if (!p){ el.innerHTML = '<div class="welcome">Import a script first.</div>'; return; }
-  const sched = state.schedule = generateSchedule();
   const ci = castIndex();
-  const totalEighths = p.scenes.reduce((a, s) => a + s.eighths, 0);
-
-  // cast working-day spans (hold-day awareness)
   const castDays = new Map();
   sched.days.forEach(d => d.scenes.forEach(s => castOf(s).forEach(n => {
     if (!castDays.has(n)) castDays.set(n, []);
     if (!castDays.get(n).includes(d.num)) castDays.get(n).push(d.num);
   })));
+  return {
+    mode: sched.mode || 'pages',
+    wantDays: sched.wantDays || null,
+    target: sched.target,
+    totalEighths: p.scenes.reduce((a, s) => a + s.eighths, 0),
+    locOrder: sched.locOrder,
+    castDays: [...castDays.entries()]
+      .sort((a, b) => (ci.get(a[0]) || 99) - (ci.get(b[0]) || 99))
+      .map(([name, ds]) => ({ num: ci.get(name) || null, name, days: ds })),
+    days: sched.days.map(d => ({
+      num: d.num, loc: d.loc, unit: d.unit,
+      eighths: d.eighths, weight: Math.round(d.weight),
+      strips: d.scenes.map(s => ({ number: s.number, intExt: s.intExt, location: s.location, tod: s.tod, eighths: s.eighths, color: stripColor(s) })),
+      cast: [...new Set(d.scenes.flatMap(castOf))].map(n => ({ num: ci.get(n) || null, name: n })),
+      changes: d.changes, flags: d.flags, permits: d.permits,
+    })),
+  };
+}
 
-  el.innerHTML = `
+function describeVersionParams(v){
+  return v.params.mode === 'days' ? `${v.params.shootDays}-day target` : `${v.params.pagesPerDay} pgs/day target`;
+}
+
+function renderScheduleModel(m, ver){
+  let fitNote = '';
+  if (m.mode === 'days' && m.wantDays){
+    const got = m.days.length;
+    if (got === m.wantDays) fitNote = ` Fitted to your ${got} shoot days at ≈${(m.target / 8).toFixed(1)} pgs/day.`;
+    else if (got > m.wantDays) fitNote = ` Requested ${m.wantDays} days — location & day/night grouping needs at least ${got}.`;
+    else fitNote = ` Closest fit inside ${m.wantDays} days is ${got} days at ≈${(m.target / 8).toFixed(1)} pgs/day.`;
+  }
+  const verDate = ver ? new Date(ver.created).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric' }) : '';
+  return `
+    ${ver ? `<div class="ver-banner">Viewing saved version <b>${escapeHtml(ver.name)}</b> &middot; saved ${verDate} &middot; ${describeVersionParams(ver)}<button class="ver-back" data-verback>&larr; Back to live draft</button></div>` : ''}
     <div class="sched-summary">
       <div class="stats">
-        <div class="stat"><b>${sched.days.length}</b><span>SHOOT DAYS</span></div>
-        <div class="stat"><b>${formatEighths(totalEighths)}</b><span>TOTAL SCRIPT</span></div>
-        <div class="stat"><b>${sched.locOrder.length}</b><span>LOCATIONS</span></div>
-        <div class="stat"><b>${Math.max(0, sched.locOrder.length - 1)}</b><span>COMPANY MOVES</span></div>
+        <div class="stat"><b>${m.days.length}</b><span>SHOOT DAYS</span></div>
+        <div class="stat"><b>${formatEighths(m.totalEighths)}</b><span>TOTAL SCRIPT</span></div>
+        <div class="stat"><b>${m.locOrder.length}</b><span>LOCATIONS</span></div>
+        <div class="stat"><b>${Math.max(0, m.locOrder.length - 1)}</b><span>COMPANY MOVES</span></div>
       </div>
-      <div class="note">Draft outline only — scenes grouped by location, day/night units split, exteriors front-loaded for weather risk. Location order: ${sched.locOrder.map(escapeHtml).join(' → ')}.</div>
+      <div class="note">Draft outline only — scenes grouped by location, day/night units split, exteriors front-loaded for weather risk.${fitNote} Location order: ${m.locOrder.map(escapeHtml).join(' → ')}.</div>
       <div class="day-sec cast-days">
         <h5>CAST WORKING DAYS (HOLD-DAY CHECK)</h5>
         <table class="elems">
           <tr><th>#</th><th>Cast</th><th>Days</th><th>Span</th><th>Hold days</th></tr>
-          ${[...castDays.entries()].sort((a, b) => (ci.get(a[0]) || 99) - (ci.get(b[0]) || 99)).map(([n, ds]) => {
-            const span = ds[ds.length - 1] - ds[0] + 1;
-            return `<tr><td>${ci.get(n) || ''}</td><td>${escapeHtml(n)}</td><td class="scenes">D${ds.join(', D')}</td><td>${span}</td><td>${span - ds.length || '—'}</td></tr>`;
+          ${m.castDays.map(c => {
+            const span = c.days[c.days.length - 1] - c.days[0] + 1;
+            return `<tr><td>${c.num || ''}</td><td>${escapeHtml(c.name)}</td><td class="scenes">D${c.days.join(', D')}</td><td>${span}</td><td>${span - c.days.length || '—'}</td></tr>`;
           }).join('')}
         </table>
       </div>
     </div>
-    ${sched.days.map(d => `
+    ${m.days.map(d => `
     <div class="day-card ${d.unit === 'NIGHT' ? 'night' : ''}">
       <div class="day-head">
         <span class="dnum">DAY ${d.num}</span>
         <span class="dloc">${escapeHtml(d.loc)}</span>
-        <span class="dmeta">${d.unit} UNIT · ${formatEighths(d.eighths)} (${formatEighths(Math.round(d.weight))} weighted)</span>
+        <span class="dmeta">${d.unit} UNIT · ${formatEighths(d.eighths)} (${formatEighths(d.weight)} weighted)</span>
       </div>
-      ${d.scenes.map(s => `
-        <div class="board-strip" style="background:${stripColor(s)}">
+      ${d.strips.map(s => `
+        <div class="board-strip" style="background:${s.color}">
           <span class="sn">Sc ${escapeHtml(s.number)}</span>
           <span>${escapeHtml(s.intExt)}. ${escapeHtml(s.location)} — ${escapeHtml(s.tod)}</span>
           <span class="pg">${formatEighths(s.eighths)}</span>
         </div>`).join('')}
       <div class="day-sec">
         <h5>CAST REQUIRED</h5>
-        <div class="castchips">${[...new Set(d.scenes.flatMap(castOf))].map(n =>
-          `<span class="castchip">${ci.get(n) ? ci.get(n) + '. ' : ''}${escapeHtml(n)}</span>`).join('') || '<span class="castchip">—</span>'}</div>
+        <div class="castchips">${d.cast.map(c =>
+          `<span class="castchip">${c.num ? c.num + '. ' : ''}${escapeHtml(c.name)}</span>`).join('') || '<span class="castchip">—</span>'}</div>
       </div>
       ${d.changes.length ? `<div class="day-sec"><h5>IF SHOT TOGETHER — WHAT CHANGES</h5><ul>${d.changes.map(c => `<li class="change">${escapeHtml(c)}</li>`).join('')}</ul></div>` : ''}
       ${d.flags.length ? `<div class="day-sec"><h5>1st AD FLAGS</h5><ul>${d.flags.map(f => `<li class="warn">${escapeHtml(f)}</li>`).join('')}</ul></div>` : ''}
       ${d.permits.length ? `<div class="day-sec"><h5>PERMITS &amp; LICENCES IN PLAY</h5><ul>${d.permits.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : ''}
     </div>`).join('')}`;
+}
+
+function syncSchedControls(){
+  const sp = scheduleParams();
+  document.querySelectorAll('#schedModeSwitch .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === sp.mode));
+  $('#lblPagesPerDay').hidden = sp.mode !== 'pages';
+  $('#lblShootDays').hidden = sp.mode !== 'days';
+  $('#pagesPerDay').value = sp.pagesPerDay;
+  $('#shootDays').value = sp.shootDays;
+  $('#schedHint').textContent = sp.mode === 'days'
+    ? 'Finds the lightest pages-per-day target that fits the script into your shoot days. Location & day/night grouping sets a floor on how few days are possible.'
+    : 'Scenes are grouped by location, split into day/night units, exteriors scheduled first. Stunt / FX-heavy scenes count as extra page weight.';
+}
+
+function renderScheduleVersions(){
+  const el = $('#schedVersions');
+  const p = state.project;
+  const vers = p?.schedules || [];
+  if (!p || !vers.length){ el.innerHTML = ''; return; }
+  const fmt = ts => new Date(ts).toLocaleDateString('en-GB', { day:'numeric', month:'short' }) + ', ' +
+                    new Date(ts).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+  el.innerHTML = `<span class="ver-label">SAVED VERSIONS</span>
+    <button class="ver-chip ${!state.viewingVersionId ? 'active' : ''}" data-ver="live">Live draft</button>` +
+    vers.map(v => `
+      <button class="ver-chip ${v.id === state.viewingVersionId ? 'active' : ''}" data-ver="${v.id}" title="Saved ${fmt(v.created)} · ${describeVersionParams(v)}">
+        ${escapeHtml(v.name)}<span class="ver-meta">${v.model.days.length}d</span><span class="ver-x" data-delver="${v.id}" title="Delete this version">×</span>
+      </button>`).join('');
+}
+
+function saveScheduleVersion(){
+  const p = state.project;
+  if (!p) return;
+  if (!p.schedules) p.schedules = [];
+  // snapshot whatever is on screen — the live draft, or a re-save of a viewed version
+  const viewing = p.schedules.find(v => v.id === state.viewingVersionId);
+  const model = viewing ? viewing.model : buildScheduleModel(state.schedule || generateSchedule());
+  const params = viewing ? { ...viewing.params } : { ...scheduleParams() };
+  const def = `v${p.schedules.length + 1} — ${model.days.length} days`;
+  const name = prompt('Name this schedule version:', def);
+  if (name === null) return;
+  p.schedules.push({ id: uid(), name: name.trim() || def, created: Date.now(), params, model });
+  touch();
+  renderScheduleVersions();
+}
+
+function renderSchedule(){
+  const el = $('#schedule');
+  const p = state.project;
+  if (!p){ el.innerHTML = '<div class="welcome">Import a script first.</div>'; $('#schedVersions').innerHTML = ''; return; }
+  syncSchedControls();
+  const ver = (p.schedules || []).find(v => v.id === state.viewingVersionId);
+  if (ver){
+    el.innerHTML = renderScheduleModel(ver.model, ver);
+  } else {
+    state.viewingVersionId = null;
+    const sched = state.schedule = generateSchedule();
+    el.innerHTML = renderScheduleModel(buildScheduleModel(sched), null);
+  }
+  renderScheduleVersions();
 }
 
 // ---------- funding & support engine ----------
@@ -1309,6 +1426,7 @@ body{padding:26px 16px}
 .pack-sec{margin-bottom:46px}
 .pack-foot{max-width:980px;margin:30px auto 0;color:#6e6b60;font-size:11.5px;border-top:1px solid #c5c0b1;padding-top:10px}
 .sched-controls{display:none}
+.ver-back{display:none}
 @media print{body{padding:0}.pack-header{border-color:#000}}
 </style>
 </head>
@@ -1393,17 +1511,17 @@ function wireEvents(){
     if (head) selectScene(head.dataset.scene, false);
   });
 
-  // text selection → tag menu
+  // text selection → tag menu (any mouseup without a fresh selection closes it)
   $('#scriptPane').addEventListener('mouseup', () => {
     setTimeout(() => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed){ return; }
+      if (!sel || sel.isCollapsed){ hideTagMenu(); return; }
       const text = sel.toString().replace(/\s+/g, ' ').trim();
-      if (!text || text.length > 80) return;
+      if (!text || text.length > 80){ hideTagMenu(); return; }
       let node = sel.getRangeAt(0).startContainer;
       if (node.nodeType === 3) node = node.parentElement;
       const body = node.closest && node.closest('.scene-body');
-      if (!body) return;
+      if (!body){ hideTagMenu(); return; }
       const rect = sel.getRangeAt(0).getBoundingClientRect();
       showTagMenu(rect.left, rect.bottom, body.dataset.scene, text);
     }, 10);
@@ -1549,8 +1667,55 @@ function wireEvents(){
     });
   });
 
-  // schedule + print + share
-  $('#btnGenSchedule').addEventListener('click', renderSchedule);
+  // schedule: mode switch, inputs, regenerate, versions
+  $('#schedModeSwitch').addEventListener('click', e => {
+    const b = e.target.closest('[data-mode]');
+    if (!b || !state.project) return;
+    scheduleParams().mode = b.dataset.mode;
+    state.viewingVersionId = null;
+    touch(); renderSchedule();
+  });
+  $('#pagesPerDay').addEventListener('change', () => {
+    if (!state.project) return;
+    scheduleParams().pagesPerDay = Math.min(12, Math.max(1, parseFloat($('#pagesPerDay').value) || 4));
+    touch();
+  });
+  $('#shootDays').addEventListener('change', () => {
+    if (!state.project) return;
+    scheduleParams().shootDays = Math.min(120, Math.max(1, Math.round(parseFloat($('#shootDays').value) || 10)));
+    touch();
+  });
+  $('#btnGenSchedule').addEventListener('click', () => {
+    state.viewingVersionId = null; // regenerating always returns to the live draft
+    renderSchedule();
+  });
+  $('#btnSaveVersion').addEventListener('click', saveScheduleVersion);
+  $('#schedVersions').addEventListener('click', e => {
+    const del = e.target.closest('[data-delver]');
+    if (del){
+      const p = state.project;
+      const v = p.schedules.find(x => x.id === del.dataset.delver);
+      if (v && confirm(`Delete schedule version “${v.name}”? This can’t be undone.`)){
+        p.schedules = p.schedules.filter(x => x.id !== v.id);
+        if (state.viewingVersionId === v.id) state.viewingVersionId = null;
+        touch(); renderSchedule();
+      }
+      return;
+    }
+    const chip = e.target.closest('[data-ver]');
+    if (chip){
+      state.viewingVersionId = chip.dataset.ver === 'live' ? null : chip.dataset.ver;
+      renderSchedule();
+    }
+  });
+  $('#schedule').addEventListener('click', e => {
+    if (e.target.closest('[data-verback]')){
+      state.viewingVersionId = null;
+      renderSchedule();
+    }
+  });
+
+  // print + share
   $('#btnPrint').addEventListener('click', () => window.print());
   $('#btnShare').addEventListener('click', downloadSharePack);
 }
